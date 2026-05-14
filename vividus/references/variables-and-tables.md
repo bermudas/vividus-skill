@@ -80,6 +80,9 @@ Populated automatically by certain steps. Read-only.
 | `${json-context}` | Current JSON context (set by JSON-context steps) |
 | `${running-story}` | Current story file name |
 | `${running-scenario}` | Current scenario title |
+| `${current-page-url}` | URL currently loaded in the browser (web plugin) |
+
+> **`web-application.main-page-url` is NOT a story variable.** It is a Spring configuration property used internally by the web plugin. Use `Given I am on main application page` to navigate to it. To reference the URL in story expressions, declare a parallel `variables.appUrl=https://...` entry in `environment.properties`.
 
 ---
 

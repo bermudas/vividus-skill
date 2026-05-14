@@ -91,6 +91,7 @@ Templates to copy as starting points (see `assets/`):
 - `assets/configuration.properties.template` — master config
 - `assets/suite.properties.template` — batch + parallelism + composite-paths
 - `assets/example-web.story`, `assets/example-rest.story` — runnable smoke stories
+- `assets/example-visual.story` — visual regression template (ESTABLISH / COMPARE_AGAINST)
 - `assets/example.steps` — composite step example
 
 Always check the **latest BOM version** before pinning: https://github.com/vividus-framework/vividus/releases. As of skill authoring, recent versions are around `0.6.16`–`0.6.18`.
@@ -143,12 +144,19 @@ Meta:
     @priority 1
 
 Scenario: Sign in with valid credentials
-Given I am on page with URL `${web-application.main-page-url}/login`
+Given I am on main application page
+When I go to relative URL `/login`
 When I enter `tomsmith` in field located by `id(username)`
 When I enter `SuperSecretPassword!` in field located by `id(password)`
 When I click on element located by `cssSelector(button[type='submit'])`
 Then text `You logged into a secure area!` exists
 ```
+
+> **`${web-application.main-page-url}` is NOT a story variable.** It is a Spring property consumed internally by the web plugin. `Given I am on main application page` is the correct step — it navigates to that configured URL without needing a variable. To expose a URL as a story variable (e.g., for building paths), declare it explicitly in `environment.properties`:
+> ```properties
+> web-application.main-page-url=https://staging.example.com
+> variables.appUrl=https://staging.example.com   # same value — now usable as ${appUrl} in stories
+> ```
 
 Minimal REST example:
 ```gherkin
@@ -248,6 +256,90 @@ When the user already has a Vividus project, before changing anything:
 5. **Run a focused test first** (`-Pvividus.batch-1.resource-include-patterns=YourStory.story`) to validate before broader runs.
 
 This avoids drifting from project norms and catches plugin/version mismatches that would otherwise surface as "step did not match".
+
+## Visual testing
+
+Add `implementation('org.vividus:vividus-plugin-visual')` to `build.gradle`. See `assets/example-visual.story` for a runnable template.
+
+### Step pattern
+```gherkin
+When I $actionType baseline with name `$name`
+When I $actionType baseline with name `$name` ignoring:$checkSettings
+```
+
+`$actionType` values:
+| Value | What it does |
+|---|---|
+| `ESTABLISH` | Takes a full-page screenshot and **saves it as the baseline**. Run once to seed, then commit the PNG. |
+| `COMPARE_AGAINST` | Takes a fresh screenshot and diffs it against the stored baseline. Fails if diff > threshold. |
+| `CHECK_INEQUALITY_AGAINST` | Inverse — fails if the page looks **too similar** (useful for verifying UI changes landed). |
+
+### Ignoring dynamic areas
+Pass an ExamplesTable with **exactly one data row**. Combine multiple selectors with a CSS multi-selector when you need to ignore more than one area:
+
+```gherkin
+When I COMPARE_AGAINST baseline with name `home` ignoring:
+|ELEMENT                                        |
+|cssSelector(.cookie-banner, .hero-carousel)    |
+```
+
+Columns: `ELEMENT` (locator), `AREA` (pixel region), `ACCEPTABLE_DIFF_PERCENTAGE` (per-check override), `REQUIRED_DIFF_PERCENTAGE`.
+
+> **Gotcha:** `ignoring:` only supports **one data row**. Putting two rows throws `IllegalArgumentException: Only one row of locators to ignore supported`. Use a multi-selector CSS string to cover multiple elements.
+
+### Key properties
+```properties
+# in profile.properties or environment.properties
+ui.visual.acceptable-diff-percentage=2   # allow up to 2% pixel diff (default: 0)
+ui.visual.required-diff-percentage=70    # for CHECK_INEQUALITY_AGAINST (default: 70)
+ui.visual.baseline-storage.filesystem.folder=./baselines   # relative to src/main/resources
+```
+
+> **Gotcha:** The `./baselines` folder must exist as a classpath resource **before** `ESTABLISH` writes. Create `src/main/resources/baselines/.gitkeep` so Gradle packages the (initially empty) directory.
+
+### Workflow
+```bash
+# 1. Seed baselines (first time or after intentional UI change)
+./gradlew runStories -Pvividus.batch-1.resource-include-patterns="Visual.story"
+
+# 2. Copy generated PNGs from output/ back into src/main/resources/baselines/ and commit them
+
+# 3. Regression run (CI)
+./gradlew runStories \
+  -Pvividus.batch-1.resource-include-patterns="Visual.story" \
+  -Pvividus."batch-1.variables.visualAction"=COMPARE_AGAINST
+```
+
+Pattern: store `batch-1.variables.visualAction=ESTABLISH` in `suite.properties`; override to `COMPARE_AGAINST` at the CLI for diff runs.
+
+## AI-assisted authoring and the MCP server
+
+The biggest risk when generating Vividus stories with an LLM is **hallucinated step phrasings** — invented steps that look plausible but don't exist, silently becoming "pending" at runtime.
+
+The best defence is the **Vividus MCP server**: it exposes your project's *actual* available steps to the LLM via the Model Context Protocol, so the model can verify phrasings against the real classpath rather than guessing from training data.
+
+### Setup
+```gradle
+// build.gradle
+implementation('org.vividus:vividus-mcp-server')   // available from 0.6.16+
+```
+
+```bash
+# Start the server (keep running while you author stories)
+./gradlew startMcpServer -q -p /path/to/project
+```
+
+Then point your AI tool at it:
+- **VS Code GitHub Copilot** — add to `.github/copilot-instructions.md` or `mcp.json`
+- **Claude Desktop** — add to `claude_desktop_config.json`
+
+Docs: https://docs.vividus.dev/vividus/latest/user-guides/ai.html
+
+### Without the MCP server
+If you can't run it, **ground every new step phrasing** before writing it:
+1. Check `references/steps-cheatsheet.md`
+2. Run `./gradlew printSteps --args="-f /tmp/steps.txt"` and grep
+3. Never invent — if a step doesn't appear in `printSteps` output, it doesn't exist
 
 ## Reference index
 

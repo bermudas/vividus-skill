@@ -6,6 +6,7 @@ Read order:
 - [General syntax rules](#general-syntax-rules) — backticks, locators, comparators
 - [Variables & expressions](#variables--expressions)
 - [Web UI](#web-ui-vividus-plugin-web-app) (vividus-plugin-web-app)
+- [Visual testing](#visual-testing-vividus-plugin-visual) (vividus-plugin-visual)
 - [REST API](#rest-api-vividus-plugin-rest-api) (vividus-plugin-rest-api)
 - [JSON](#json-vividus-plugin-json) (vividus-plugin-json)
 - [Database](#database-vividus-plugin-db) (vividus-plugin-db)
@@ -121,6 +122,14 @@ Full expressions doc: https://docs.vividus.dev/vividus/latest/commons/expression
 - `${response-as-bytes}` — last HTTP body as bytes
 - `${json-context}` — current JSON context (set by JSON steps that change context)
 - `${running-story}` / `${running-scenario}` — names of in-progress story/scenario
+- `${current-page-url}` — URL currently loaded in the browser (web plugin)
+
+**Asserting the current URL** — use `${current-page-url}` with a comparison step; there is no dedicated `Then page URL …` assertion step:
+```gherkin
+Then `${current-page-url}` is equal to `https://example.com/about`
+Then `${current-page-url}` contains `/about`
+Then `${current-page-url}` matches `https://example\.com/products/\d+`
+```
 
 ---
 
@@ -169,8 +178,15 @@ Then text `Order placed` exists
 Then text `Error` does not exist
 Then text matches `Order #\d+`
 Then page title is equal to `Dashboard`
+Then page title contains `Dashboard`
+Then page title matches `Dash.*`
 Then there are no browser console ERRORS
 ```
+
+> **No `Then page URL …` step.** Assert the current URL via the dynamic variable:
+> ```gherkin
+> Then `${current-page-url}` contains `/dashboard`
+> ```
 
 ### Context, frames, tabs, windows
 ```gherkin
@@ -197,6 +213,47 @@ When I execute javascript `return document.title` and save result to scenario va
 When I select element located by `id(file)` and upload file `/data/sample.pdf`
 When I drag element located by `id(card)` and drop it at TOP_RIGHT of element located by `id(target)`
 When I take screenshot
+```
+
+---
+
+## Visual testing (vividus-plugin-visual)
+
+Doc: https://docs.vividus.dev/vividus/latest/plugins/plugin-visual.html
+
+Plugin: `implementation('org.vividus:vividus-plugin-visual')`
+
+### Step pattern
+```gherkin
+When I $actionType baseline with name `$name`
+When I $actionType baseline with name `$name` ignoring:$checkSettings
+```
+
+`$actionType`:
+- `ESTABLISH` — capture and save a baseline screenshot
+- `COMPARE_AGAINST` — diff current page against saved baseline; fail if diff > threshold
+- `CHECK_INEQUALITY_AGAINST` — fail if page looks **too similar** (verify a change landed)
+
+### Ignoring dynamic regions
+```gherkin
+When I COMPARE_AGAINST baseline with name `home` ignoring:
+|ELEMENT                                          |
+|cssSelector(.cookie-banner, .live-chat, .ticker) |
+```
+
+Table columns: `ELEMENT` (locator), `AREA` (pixel rect), `ACCEPTABLE_DIFF_PERCENTAGE`, `REQUIRED_DIFF_PERCENTAGE`.
+
+> **One row only.** The `ignoring:` table supports exactly one data row. Combine multiple selectors in a CSS multi-selector string — do not add extra rows.
+
+### Key properties
+```properties
+ui.visual.acceptable-diff-percentage=2   # global diff tolerance (default: 0)
+ui.visual.baseline-storage.filesystem.folder=./baselines  # relative to src/main/resources
+```
+
+### Resize window before capture (for consistent screenshots)
+```gherkin
+When I change window size to `1440x900`
 ```
 
 ---

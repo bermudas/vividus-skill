@@ -45,6 +45,23 @@ The first build downloads the BOM + every plugin's transitive deps; can take sev
 
 ## Story authoring failures
 
+### `No starting word found for step ''` — blank lines in composite step files
+
+**Cause:** Blank lines inside a `.steps` file are parsed as empty steps. JBehave can't find a starting keyword (`Given`/`When`/`Then`/`And`/`!--`) for an empty string and throws this error immediately on startup, before any story runs.
+
+**Fix:** Remove all blank lines between `Composite:` blocks. Separate composites with a comment line if you need visual spacing:
+
+```gherkin
+Composite: When I login as `$user` with password `$pwd`
+When I enter `<user>` in field located by `id(username)`
+When I enter `<pwd>` in field located by `id(password)`
+When I click on element located by `id(signIn)`
+!-- ----
+Composite: When I open product `$id`
+Given I am on main application page
+When I go to relative URL `/products/<id>`
+```
+
 ### "Pending step" at runtime — step shows up unimplemented
 
 **Cause #1:** Wording typo — Vividus matches by exact phrasing. Even an extra space or a swapped word breaks the match.
@@ -181,6 +198,47 @@ Or use VS Code Live Server, or VIVIDUS Studio's "Open Allure Report" command.
 **Cause:** `When I take screenshot` not called on failure paths, or screenshot config disabled.
 
 **Fix:** Add a `Lifecycle: After: Outcome: FAILURE` block that takes a screenshot. Verify `web.screenshot....` properties.
+
+---
+
+## Visual testing failures
+
+### `Resource with name /baselines ... is not found`
+
+**Cause:** `FileSystemBaselineStorage` needs the baselines directory to exist as a classpath resource when `ESTABLISH` tries to write. If the directory was never created (or Gradle didn't package it because it was empty), the storage throws.
+
+**Fix:** Create the folder and a placeholder:
+```bash
+mkdir -p src/main/resources/baselines
+touch src/main/resources/baselines/.gitkeep
+```
+Then rebuild (`./gradlew build`) so Gradle packages the directory into the output resources.
+
+### Visual diff fails even though the page looks identical
+
+**Cause:** The property `visual.acceptable-diff-percentage` has no effect. The correct key is `ui.visual.acceptable-diff-percentage`.
+
+**Fix:** In your profile or environment properties:
+```properties
+ui.visual.acceptable-diff-percentage=2   # allow up to 2% pixel difference
+```
+Confirm it loaded by grepping the properties dump at startup for `ui.visual.acceptable-diff-percentage`.
+
+### `IllegalArgumentException: Only one row of locators to ignore supported, actual: N`
+
+**Cause:** The `ignoring:` table in a visual step only supports **one data row**. Each row is treated as a single locator group; passing two rows throws this error.
+
+**Fix:** Combine multiple elements into a single CSS multi-selector on one row:
+```gherkin
+!-- WRONG — two rows:
+|ELEMENT                          |
+|cssSelector(.cookie-banner)      |
+|cssSelector(.hero-carousel)      |
+
+!-- CORRECT — one row, multi-selector:
+|ELEMENT                                          |
+|cssSelector(.cookie-banner, .hero-carousel)      |
+```
 
 ---
 

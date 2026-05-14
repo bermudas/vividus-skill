@@ -11,3 +11,4 @@ Thumbs.db
 # Editor scratch
 *~
 *.bak
+.playwright-mcp
